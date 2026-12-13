@@ -153,31 +153,48 @@
 
         <!-- Banner Motivasi Dinamis -->
         <div class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-900 to-indigo-950/80 border border-emerald-500/20 p-3.5 sm:p-5 shadow-xl">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div class="flex items-start sm:items-center gap-3">
+            <div class="flex items-start sm:items-center justify-between gap-3">
+                <div class="flex items-start sm:items-center gap-3 min-w-0">
                     <div class="p-2 sm:p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shrink-0 mt-0.5 sm:mt-0">
                         <i data-lucide="flame" class="w-5 h-5 sm:w-6 sm:h-6"></i>
-        <!-- Kartu Rekapitulasi Harian & Bulanan (2 kolom di HP, 5 kolom di Desktop) -->
-        <section class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Mindset Trader Pro</span>
+                            <span id="active-sheet-badge" class="text-[10px] font-mono bg-slate-800/90 text-slate-300 px-2 py-0.5 rounded-md border border-slate-700">Tab Sheet: Desember 2026</span>
+                        </div>
+                        <p id="motivational-quote" class="text-xs sm:text-sm text-slate-200 font-medium leading-relaxed">
+                            "Disiplin pada rencana manajemen risiko adalah kunci utama konsistensi profit jangka panjang."
+                        </p>
+                    </div>
+                </div>
+                <button onclick="nextQuote()" title="Ganti Kutipan" class="p-2 rounded-xl bg-slate-800/80 active:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/80 shrink-0 transition">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Kartu Rekapitulasi Harian & Bulanan (1 kolom penuh di HP kecil, 2 kolom di HP lebar, 5 kolom di Desktop) -->
+        <section class="grid grid-cols-1 min-[390px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4 w-full">
             <!-- Modal Awal Bulan -->
-            <div class="glass-card rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between relative overflow-hidden">
+            <div class="glass-card rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between relative overflow-hidden min-w-0">
                 <div class="flex items-center justify-between gap-1">
                     <span class="text-[10px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider truncate">Modal Awal</span>
-                    <button onclick="focusInitialCapital()" title="Ubah Modal Awal" class="p-1.5 rounded-lg bg-slate-800/80 active:bg-emerald-500/20 text-slate-300 hover:text-emerald-400 transition shrink-0">
-                        <i data-lucide="edit-3" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+                    <button onclick="focusInitialCapital()" title="Ubah Modal Awal" class="p-1.5 rounded-lg bg-slate-800 active:bg-slate-700 text-slate-300 transition shrink-0">
+                        <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
                     </button>
                 </div>
                 <div class="my-2 sm:my-3">
                     <div id="kpi-initial-capital" class="text-base sm:text-xl lg:text-2xl font-bold font-mono text-white truncate">Rp 0</div>
                 </div>
                 <div class="flex items-center justify-between text-[10px] sm:text-xs text-slate-400 pt-2 border-t border-slate-800/80">
-                    <span class="hidden sm:inline">Periode</span>
-                    <span id="kpi-period-label" class="font-semibold text-slate-300 truncate">-</span>
+                    <span id="kpi-period-label" class="truncate">Desember 2026</span>
+                    <span class="text-emerald-400 font-medium shrink-0">Aktif</span>
                 </div>
             </div>
 
-            <!-- Saldo Akhir Saat Ini -->
-            <div class="glass-card rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between relative overflow-hidden">
+            <!-- Saldo Akhir Bulan -->
+            <div class="glass-card rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between relative overflow-hidden min-w-0">
                 <div class="flex items-center justify-between gap-1">
                     <span class="text-[10px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider truncate">Saldo Akhir</span>
                     <div class="p-1.5 rounded-lg bg-indigo-500/15 text-indigo-400 shrink-0">
@@ -1237,9 +1254,12 @@ function doGet(e) {
             // Update label periode & modal awal
             const activeBadge = document.getElementById('active-sheet-badge');
             if (activeBadge) activeBadge.textContent = `Tab Sheet: ${periodLabel}`;
-            document.getElementById('kpi-period-label').textContent = periodLabel;
-            document.getElementById('form-month-name').textContent = MONTH_NAMES[state.selectedMonth];
-            document.getElementById('table-period-title').textContent = periodLabel;
+            const kpiPeriodEl = document.getElementById('kpi-period-label');
+            if (kpiPeriodEl) kpiPeriodEl.textContent = periodLabel;
+            const formMonthEl = document.getElementById('form-month-name');
+            if (formMonthEl) formMonthEl.textContent = MONTH_NAMES[state.selectedMonth];
+            const tableTitleEl = document.getElementById('table-period-title');
+            if (tableTitleEl) tableTitleEl.textContent = periodLabel;
 
             const initInput = document.getElementById('input-initial-capital');
             if (document.activeElement !== initInput) {
@@ -1299,9 +1319,12 @@ function doGet(e) {
             const total = period.entries.length;
             const winRate = total > 0 ? Math.round((wins / total) * 100) : 0;
 
-            document.getElementById('kpi-initial-capital').textContent = formatRupiah(initCap);
-            document.getElementById('kpi-final-balance').textContent = formatRupiah(finalBal);
-            document.getElementById('kpi-total-trades').textContent = `${total} Entry`;
+            const kpiInitCapEl = document.getElementById('kpi-initial-capital');
+            if (kpiInitCapEl) kpiInitCapEl.textContent = formatRupiah(initCap);
+            const kpiFinalBalEl = document.getElementById('kpi-final-balance');
+            if (kpiFinalBalEl) kpiFinalBalEl.textContent = formatRupiah(finalBal);
+            const kpiTotalTradesEl = document.getElementById('kpi-total-trades');
+            if (kpiTotalTradesEl) kpiTotalTradesEl.textContent = `${total} Entry`;
 
             const pnlEl = document.getElementById('kpi-net-pnl');
             pnlEl.textContent = (netPnl >= 0 ? '+' : '') + formatRupiah(netPnl);
