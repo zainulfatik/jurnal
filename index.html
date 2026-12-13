@@ -528,6 +528,25 @@
 
             <!-- Input URL Web App Google Apps Script -->
             <div class="space-y-2.5 bg-slate-950/70 p-3.5 rounded-xl border border-emerald-500/30">
+                <label class="block text-xs font-semibold text-emerald-300">URL Web App Google Apps Script</label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input type="url" id="webhook-url-input" placeholder="https://script.google.com/macros/s/.../exec"
+                        class="flex-1 bg-slate-900 border border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-2.5 text-white font-mono focus:outline-none">
+                    <button type="button" onclick="saveWebhookUrl()"
+                        class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shrink-0 transition">
+                        Simpan & Muat Data
+                    </button>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed">
+                    1. Buka Google Spreadsheet &rarr; <b>Ekstensi</b> &rarr; <b>Apps Script</b>.<br>
+                    2. Tempel kode di bawah, lalu klik <b>Terapkan (Deploy) &rarr; Deployment baru &rarr; Aplikasi web</b> (Akses: <i>Siapa saja</i>).
+                </p>
+                <div class="flex items-center justify-between pt-1">
+                    <span class="text-[11px] font-semibold text-slate-300">Kode Google Apps Script (2 Arah + Auto Hapus):</span>
+                    <button type="button" onclick="copyAppsScript()" class="!text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 flex items-center gap-1">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i> <span>Salin Kode</span>
+                    </button>
+                </div>
                 <pre id="apps-script-code" class="bg-slate-900 border border-slate-800 rounded-lg p-3 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-48 select-all">// 1. MENGIRIM, MENYIMPAN & MENGHAPUS DATA DI SPREADSHEET (POST)
 function doPost(e) {
   try {
@@ -673,6 +692,33 @@ function doGet(e) {
         </div>
     </div>
 
+    <!-- Modal Laporan PDF / Siap Cetak (Aman di Android WebView & Desktop) -->
+    <div id="pdf-modal" class="fixed inset-0 z-50 hidden items-start justify-center bg-slate-950/90 backdrop-blur-sm px-3 pt-14 pb-24 sm:p-6 overflow-y-auto">
+        <div class="bg-white text-slate-900 rounded-2xl max-w-3xl w-full p-4 sm:p-7 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                <div>
+                    <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Laporan Jurnal Trading</h3>
+                    <p id="pdf-report-subtitle" class="text-xs text-slate-500">Periode Desember 2026</p>
+                </div>
+                <button onclick="closePdfModal()" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="pdf-report-content" class="space-y-4 text-xs sm:text-sm"></div>
+            <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-200">
+                <button onclick="downloadPdfFile()" class="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center justify-center gap-1.5">
+                    <i data-lucide="download" class="w-4 h-4"></i> <span>Simpan PDF</span>
+                </button>
+                <button onclick="window.print()" class="flex-1 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center justify-center gap-1.5">
+                    <i data-lucide="printer" class="w-4 h-4"></i> <span>Cetak / Print</span>
+                </button>
+                <button onclick="copyReportSummary()" class="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold flex items-center justify-center gap-1.5">
+                    <i data-lucide="copy" class="w-4 h-4"></i> <span>Salin Rekap</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal Konfirmasi Hapus Data (Pengganti confirm()) -->
     <div id="delete-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
         <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
@@ -693,6 +739,733 @@ function doGet(e) {
     </div>
 
     <script>
+        // =========================================================================
+        // 1. KONFIGURASI RUMUS & STATE UTAMA
+        // =========================================================================
+        const STORAGE_KEY = 'trademaster_pro_state_v2';
+        const MONTH_NAMES = [
+            'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+            'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+        ];
+
+        const COMPENSATION_RULES = {
+            OP: { pnl: 12750, formula: '85% × 15.000 = +12.750', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+            K1: { pnl: 16450, formula: '31.450 - 15.000 = +16.450', badge: 'bg-teal-500/20 text-teal-300 border-teal-500/40' },
+            K2: { pnl: 30450, formula: '82.450 - 37.000 - 15.000 = +30.450', badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' },
+            CL: { pnl: -149000, formula: 'Cut Loss Maksimal = -149.000', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/40' }
+        };
+
+        const QUOTES = [
+            'Disiplin pada rencana manajemen risiko adalah kunci utama konsistensi profit jangka panjang.',
+            'Jangan pernah mengejar market setelah Cut Loss; ikuti sesi berikutnya dengan kepala dingin.',
+            'Profit kecil yang konsisten setiap hari jauh lebih kuat daripada satu kali profit besar tanpa aturan.',
+            'Catat setiap entry dengan jujur—data yang rapi adalah cermin kualitas psikologi trading Anda.'
+        ];
+        let quoteIndex = 0;
+        let equityChartInstance = null;
+
+        const nowInit = new Date();
+        let state = {
+            selectedMonth: nowInit.getMonth(),
+            selectedYear: nowInit.getFullYear(),
+            webhookUrl: '',
+            records: {}
+        };
+
+        function loadFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    state.webhookUrl = parsed.webhookUrl || '';
+                    state.records = parsed.records || {};
+                }
+            } catch (e) {
+                console.warn('Gagal membaca storage:', e);
+            }
+        }
+
+        function saveToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    webhookUrl: state.webhookUrl,
+                    records: state.records
+                }));
+            } catch (e) {
+                console.warn('Gagal menyimpan storage:', e);
+            }
+        }
+
+        function getPeriodKey(m = state.selectedMonth, y = state.selectedYear) {
+            return `${y}-${String(m + 1).padStart(2, '0')}`;
+        }
+
+        function getSheetTabName(m = state.selectedMonth, y = state.selectedYear) {
+            return `${MONTH_NAMES[m]} ${y}`;
+        }
+
+        function ensurePeriodData(m = state.selectedMonth, y = state.selectedYear) {
+            const key = getPeriodKey(m, y);
+            if (!state.records[key]) {
+                state.records[key] = { initialCapital: 0, entries: [] };
+            }
+            return state.records[key];
+        }
+
+        // =========================================================================
+        // 2. NORMALISASI TANGGAL, JAM & PERHITUNGAN SALDO BERANTAI
+        // =========================================================================
+        function normalizeDateStr(raw) {
+            if (!raw) return '01/01/2026';
+            const s = String(raw).trim();
+            if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+                const [y, m, d] = s.slice(0, 10).split('-');
+                return `${d}/${m}/${y}`;
+            }
+            const parsed = new Date(s);
+            if (!isNaN(parsed.getTime())) {
+                const dd = String(parsed.getDate()).padStart(2, '0');
+                const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+                const yyyy = parsed.getFullYear();
+                return `${dd}/${mm}/${yyyy}`;
+            }
+            return s;
+        }
+
+        function normalizeTimeStr(raw) {
+            if (!raw) return '00.00';
+            const s = String(raw).trim();
+            const matchColonOrDot = s.match(/(\d{1,2})[:.](\d{2})/);
+            if (matchColonOrDot && !s.includes('GMT')) {
+                return `${matchColonOrDot[1].padStart(2, '0')}.${matchColonOrDot[2]}`;
+            }
+            const parsed = new Date(s);
+            if (!isNaN(parsed.getTime())) {
+                return `${String(parsed.getHours()).padStart(2, '0')}.${String(parsed.getMinutes()).padStart(2, '0')}`;
+            }
+            return s;
+        }
+
+        function parseEntryTimestamp(entry) {
+            const dStr = normalizeDateStr(entry.date);
+            const tStr = normalizeTimeStr(entry.time);
+            const [dd, mm, yyyy] = dStr.split('/').map(Number);
+            const [hh, min] = tStr.split('.').map(Number);
+            return new Date(yyyy || 2026, (mm || 1) - 1, dd || 1, hh || 0, min || 0).getTime();
+        }
+
+        function recalculateBalances(period) {
+            period.entries.forEach(e => {
+                e.date = normalizeDateStr(e.date);
+                e.time = normalizeTimeStr(e.time);
+            });
+            period.entries.sort((a, b) => parseEntryTimestamp(a) - parseEntryTimestamp(b));
+            let running = Number(period.initialCapital) || 0;
+            period.entries.forEach(e => {
+                const pnl = Number(e.pnl) || 0;
+                const pct = running > 0 ? ((pnl / running) * 100) : 0;
+                running += pnl;
+                e.initialCapital = Number(period.initialCapital) || 0;
+                e.percentage = Number(pct.toFixed(2));
+                e.finalBalance = running;
+            });
+        }
+
+        function getCurrentEndingBalance(period) {
+            if (!period.entries || period.entries.length === 0) {
+                return Number(period.initialCapital) || 0;
+            }
+            return Number(period.entries[period.entries.length - 1].finalBalance) || 0;
+        }
+
+        // =========================================================================
+        // 3. INISIALISASI WAKTU, INPUT & HANDLER FORM
+        // =========================================================================
+        function initYearDropdown() {
+            const yearSelect = document.getElementById('filter-year');
+            if (!yearSelect) return;
+            const currentYear = new Date().getFullYear();
+            yearSelect.innerHTML = '';
+            for (let y = currentYear - 2; y <= currentYear + 3; y++) {
+                const opt = document.createElement('option');
+                opt.value = y;
+                opt.textContent = y;
+                opt.className = 'bg-slate-900';
+                yearSelect.appendChild(opt);
+            }
+            document.getElementById('filter-month').value = state.selectedMonth;
+            yearSelect.value = state.selectedYear;
+        }
+
+        function setTodayDate() {
+            const now = new Date();
+            const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            const el = document.getElementById('entry-date');
+            if (el) el.value = iso;
+            renderAll();
+        }
+
+        function setCurrentTime() {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const el = document.getElementById('entry-time');
+            if (el) el.value = `${hh}:${mm}`;
+        }
+
+        function startRealtimeClock() {
+            const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+            const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+            function tick() {
+                const now = new Date();
+                const dStr = `${days[now.getDay()]}, ${now.getDate()} ${shortMonths[now.getMonth()]} ${now.getFullYear()}`;
+                const tStr = `${String(now.getHours()).padStart(2, '0')}.${String(now.getMinutes()).padStart(2, '0')}.${String(now.getSeconds()).padStart(2, '0')} WIB`;
+                const clockEl = document.getElementById('realtime-clock');
+                if (clockEl) clockEl.textContent = `${dStr} • ${tStr}`;
+                const badgeEl = document.getElementById('live-date-badge');
+                if (badgeEl) badgeEl.textContent = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+            }
+            tick();
+            setInterval(tick, 1000);
+        }
+
+        function handlePeriodChange() {
+            state.selectedMonth = parseInt(document.getElementById('filter-month').value, 10);
+            state.selectedYear = parseInt(document.getElementById('filter-year').value, 10);
+            const period = ensurePeriodData();
+            const capInput = document.getElementById('input-initial-capital');
+            if (capInput) capInput.value = period.initialCapital || '';
+            renderAll();
+        }
+
+        function focusInitialCapital() {
+            scrollToSection('section-input');
+            const input = document.getElementById('input-initial-capital');
+            if (input) input.focus();
+        }
+
+        function saveInitialCapital() {
+            const rawVal = document.getElementById('input-initial-capital').value;
+            const amount = Math.max(0, Number(rawVal) || 0);
+            const period = ensurePeriodData();
+            period.initialCapital = amount;
+            recalculateBalances(period);
+            saveToStorage();
+            renderAll();
+            showToast(`Modal awal ${getSheetTabName()} disimpan: ${formatRupiah(amount)}`, 'success');
+        }
+
+        function updatePreviewCalculation() {
+            const level = document.getElementById('entry-level').value;
+            const rule = COMPENSATION_RULES[level] || COMPENSATION_RULES.OP;
+            const period = ensurePeriodData();
+            const currentBal = getCurrentEndingBalance(period);
+            const pct = currentBal > 0 ? ((rule.pnl / currentBal) * 100) : 0;
+            const nextBal = currentBal + rule.pnl;
+
+            document.getElementById('preview-formula').textContent = rule.formula;
+            const pnlEl = document.getElementById('preview-pnl');
+            pnlEl.textContent = (rule.pnl >= 0 ? '+' : '') + formatRupiah(rule.pnl);
+            pnlEl.className = `font-mono font-bold ${rule.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+            const pctEl = document.getElementById('preview-pct');
+            pctEl.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+            pctEl.className = `font-mono font-semibold ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+            document.getElementById('preview-balance').textContent = formatRupiah(nextBal);
+        }
+
+        async function handleAddEntry(e) {
+            e.preventDefault();
+            const dateIso = document.getElementById('entry-date').value;
+            if (!dateIso) {
+                showToast('Silakan pilih tanggal entry terlebih dahulu.', 'warning');
+                return;
+            }
+            const [yStr, mStr, dStr] = dateIso.split('-');
+            const entryMonth = parseInt(mStr, 10) - 1;
+            const entryYear = parseInt(yStr, 10);
+
+            // Otomatis arahkan ke bulan/tahun sesuai tanggal yang dipilih
+            state.selectedMonth = entryMonth;
+            state.selectedYear = entryYear;
+            document.getElementById('filter-month').value = entryMonth;
+            document.getElementById('filter-year').value = entryYear;
+
+            const period = ensurePeriodData(entryMonth, entryYear);
+            const session = document.getElementById('entry-session').value;
+            const entryNumber = document.getElementById('entry-number').value;
+            const rawTime = document.getElementById('entry-time').value || '17:05';
+            const level = document.getElementById('entry-level').value;
+            const rule = COMPENSATION_RULES[level];
+            const sheetName = getSheetTabName(entryMonth, entryYear);
+
+            const newEntry = {
+                id: 'TRD-' + Date.now(),
+                sheetName: sheetName,
+                date: `${dStr}/${mStr}/${yStr}`,
+                time: rawTime.replace(':', '.'),
+                session: session,
+                entryNumber: entryNumber,
+                level: level,
+                initialCapital: Number(period.initialCapital) || 0,
+                pnl: rule.pnl,
+                percentage: 0,
+                finalBalance: 0,
+                synced: false
+            };
+
+            period.entries.push(newEntry);
+            recalculateBalances(period);
+            saveToStorage();
+            renderAll();
+
+            if (state.webhookUrl) {
+                const ok = await pushEntryToSpreadsheet(newEntry);
+                if (ok) {
+                    newEntry.synced = true;
+                    saveToStorage();
+                    renderAll();
+                    showToast(`Tersimpan & terkirim ke tab "${sheetName}"!`, 'success');
+                } else {
+                    showToast('Tersimpan di lokal, gagal sinkron ke Spreadsheet.', 'warning');
+                }
+            } else {
+                showToast('Entry berhasil dicatat di penyimpanan lokal!', 'success');
+            }
+        }
+
+        // =========================================================================
+        // 4. RENDER DASHBOARD, KARTU KPI, TABEL RIWAYAT & GRAFIK
+        // =========================================================================
+        function renderAll() {
+            const period = ensurePeriodData();
+            recalculateBalances(period);
+            const tabName = getSheetTabName();
+
+            const safeSet = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+            safeSet('active-sheet-badge', `Tab Sheet: ${tabName}`);
+            safeSet('kpi-period-label', tabName);
+            safeSet('form-month-name', MONTH_NAMES[state.selectedMonth]);
+            safeSet('table-period-title', tabName);
+
+            const capInput = document.getElementById('input-initial-capital');
+            if (capInput && document.activeElement !== capInput) {
+                capInput.value = period.initialCapital || '';
+            }
+
+            const initCap = Number(period.initialCapital) || 0;
+            const finalBal = getCurrentEndingBalance(period);
+            const netPnl = period.entries.reduce((acc, item) => acc + (Number(item.pnl) || 0), 0);
+            const growthPct = initCap > 0 ? ((netPnl / initCap) * 100) : 0;
+
+            safeSet('kpi-initial-capital', formatRupiah(initCap));
+            safeSet('kpi-final-balance', formatRupiah(finalBal));
+            safeSet('kpi-total-trades', `${period.entries.length} Entry`);
+
+            // Hitung Untung/Rugi Harian sesuai tanggal terpilih pada form
+            const selectedDateIso = document.getElementById('entry-date')?.value;
+            const targetDateStr = selectedDateIso ? normalizeDateStr(selectedDateIso) : normalizeDateStr(new Date().toISOString());
+            const dailyEntries = period.entries.filter(e => normalizeDateStr(e.date) === targetDateStr);
+            const dailyPnl = dailyEntries.reduce((acc, item) => acc + (Number(item.pnl) || 0), 0);
+            const dailyPct = initCap > 0 ? ((dailyPnl / initCap) * 100) : 0;
+
+            const dailyPnlEl = document.getElementById('kpi-daily-pnl');
+            if (dailyPnlEl) {
+                dailyPnlEl.textContent = (dailyPnl >= 0 ? '+' : '') + formatRupiah(dailyPnl);
+                dailyPnlEl.className = `text-base sm:text-xl lg:text-2xl font-bold font-mono truncate ${dailyPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            }
+            safeSet('kpi-daily-date', `${targetDateStr} (${dailyEntries.length}x)`);
+            const dailyPctEl = document.getElementById('kpi-daily-pct');
+            if (dailyPctEl) {
+                dailyPctEl.textContent = `${dailyPct >= 0 ? '+' : ''}${dailyPct.toFixed(2)}%`;
+                dailyPctEl.className = `font-mono font-bold shrink-0 ${dailyPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            }
+
+            // Net Profit/Loss Bulanan
+            const netPnlEl = document.getElementById('kpi-net-pnl');
+            if (netPnlEl) {
+                netPnlEl.textContent = (netPnl >= 0 ? '+' : '') + formatRupiah(netPnl);
+                netPnlEl.className = `text-base sm:text-xl lg:text-2xl font-bold font-mono truncate ${netPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            }
+            const growthEl = document.getElementById('kpi-growth-pct');
+            if (growthEl) {
+                growthEl.textContent = `${growthPct >= 0 ? '+' : ''}${growthPct.toFixed(2)}%`;
+                growthEl.className = `font-mono font-bold ${growthPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            }
+
+            // Win Rate
+            const wins = period.entries.filter(e => Number(e.pnl) > 0).length;
+            const losses = period.entries.filter(e => Number(e.pnl) < 0).length;
+            const total = period.entries.length;
+            const winrate = total > 0 ? Math.round((wins / total) * 100) : 0;
+            safeSet('kpi-winrate', `${winrate}%`);
+            safeSet('kpi-winloss-count', `(${wins}W/${losses}L)`);
+            const barEl = document.getElementById('kpi-winrate-bar');
+            if (barEl) barEl.style.width = `${winrate}%`;
+
+            updateSheetStatusIndicator();
+            updatePreviewCalculation();
+            renderTableAndCards(period);
+            renderChart(period);
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function renderTableAndCards(period) {
+            const tbody = document.getElementById('entries-table-body');
+            const mobileList = document.getElementById('mobile-cards-list');
+            const emptyState = document.getElementById('empty-state');
+            if (!tbody || !mobileList) return;
+
+            tbody.innerHTML = '';
+            mobileList.innerHTML = '';
+
+            if (!period.entries || period.entries.length === 0) {
+                if (emptyState) emptyState.classList.remove('hidden');
+                return;
+            }
+            if (emptyState) emptyState.classList.add('hidden');
+
+            period.entries.forEach(entry => {
+                const rule = COMPENSATION_RULES[entry.level] || COMPENSATION_RULES.OP;
+                const isProfit = Number(entry.pnl) >= 0;
+                const pnlText = `${isProfit ? '+' : ''}${formatRupiah(entry.pnl)}`;
+                const pctText = `${Number(entry.percentage) >= 0 ? '+' : ''}${Number(entry.percentage).toFixed(2)}%`;
+                const syncBadge = entry.synced
+                    ? '<span class="text-emerald-400 font-medium">Synced</span>'
+                    : '<span class="text-amber-400 font-medium">Lokal</span>';
+
+                // Baris Desktop
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-900/60 transition';
+                tr.innerHTML = `
+                    <td class="py-3 px-4 font-mono text-xs text-slate-200 whitespace-nowrap">${entry.date} <span class="text-slate-400">(${entry.time})</span></td>
+                    <td class="py-3 px-3 text-slate-200 whitespace-nowrap">${entry.session} • <span class="text-slate-400">${entry.entryNumber}</span></td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-md text-xs font-bold border ${rule.badge}">${entry.level}</span></td>
+                    <td class="py-3 px-3 text-right font-mono font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'} whitespace-nowrap">${pnlText}</td>
+                    <td class="py-3 px-3 text-right font-mono text-xs ${isProfit ? 'text-emerald-400' : 'text-rose-400'}">${pctText}</td>
+                    <td class="py-3 px-4 text-right font-mono font-semibold text-white whitespace-nowrap">${formatRupiah(entry.finalBalance)}</td>
+                    <td class="py-3 px-3 text-center text-xs">${syncBadge}</td>
+                    <td class="py-3 px-3 text-center">
+                        <button onclick="askDeleteEntry('${entry.id}')" title="Hapus" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600/30 text-slate-400 hover:text-rose-400 transition">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+
+                // Kartu Mobile
+                const card = document.createElement('div');
+                card.className = 'p-3.5 flex items-center justify-between gap-2.5';
+                card.innerHTML = `
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold border ${rule.badge}">${entry.level}</span>
+                            <span class="text-xs font-semibold text-white truncate">${entry.session} • ${entry.entryNumber}</span>
+                        </div>
+                        <div class="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
+                            <span>${entry.date} (${entry.time})</span>
+                            <span>•</span>
+                            ${syncBadge}
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <div class="text-right">
+                            <div class="text-xs font-mono font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}">${pnlText} (${pctText})</div>
+                            <div class="text-[11px] font-mono text-slate-300">Saldo: ${formatRupiah(entry.finalBalance)}</div>
+                        </div>
+                        <button onclick="askDeleteEntry('${entry.id}')" class="p-2 rounded-xl bg-slate-800/90 active:bg-rose-600/30 text-slate-400 hover:text-rose-400">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `;
+                mobileList.appendChild(card);
+            });
+        }
+
+        function renderChart(period) {
+            const canvas = document.getElementById('equityChart');
+            if (!canvas || typeof Chart === 'undefined') return;
+            const ctx = canvas.getContext('2d');
+
+            const labels = ['Modal Awal'];
+            const dataPoints = [Number(period.initialCapital) || 0];
+            period.entries.forEach((e, idx) => {
+                labels.push(`#${idx + 1} (${e.date.slice(0, 5)})`);
+                dataPoints.push(Number(e.finalBalance) || 0);
+            });
+
+            if (equityChartInstance) equityChartInstance.destroy();
+            equityChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Saldo (Rp)',
+                        data: dataPoints,
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                        borderWidth: 2.5,
+                        pointRadius: 3.5,
+                        pointBackgroundColor: '#10b981',
+                        fill: true,
+                        tension: 0.3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.25)' } },
+                        y: {
+                            ticks: {
+                                color: '#94a3b8',
+                                font: { size: 10 },
+                                callback: val => 'Rp ' + Number(val).toLocaleString('id-ID')
+                            },
+                            grid: { color: 'rgba(51,65,85,0.25)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // =========================================================================
+        // 4B. INTEGRASI GOOGLE SPREADSHEET (2 ARAH: PUSH & PULL)
+        // =========================================================================
+        function updateSheetStatusIndicator() {
+            const connected = Boolean(state.webhookUrl);
+            const dot = document.getElementById('sheet-status-dot');
+            const mDot = document.getElementById('mobile-sheet-dot');
+            const txt = document.getElementById('sheet-status-text');
+            if (dot) dot.className = `w-2.5 h-2.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400'}`;
+            if (mDot) mDot.className = `w-2 h-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400'}`;
+            if (txt) txt.textContent = connected ? 'Spreadsheet Terhubung' : 'Hubungkan Spreadsheet';
+        }
+
+        function openSheetModal() {
+            const modal = document.getElementById('sheet-modal');
+            const input = document.getElementById('webhook-url-input');
+            if (input) input.value = state.webhookUrl || '';
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        }
+
+        function closeSheetModal() {
+            const modal = document.getElementById('sheet-modal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function copyAppsScript() {
+            const codeEl = document.getElementById('apps-script-code');
+            if (!codeEl) return;
+            const ta = document.createElement('textarea');
+            ta.value = codeEl.textContent;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('Kode Apps Script berhasil disalin!', 'success');
+        }
+
+        async function saveWebhookUrl() {
+            const url = (document.getElementById('webhook-url-input')?.value || '').trim();
+            state.webhookUrl = url;
+            saveToStorage();
+            updateSheetStatusIndicator();
+            closeSheetModal();
+            if (url) {
+                showToast('URL disimpan! Mengambil data dari Spreadsheet...', 'info');
+                await pullFromSpreadsheet();
+            } else {
+                showToast('Koneksi Spreadsheet dinonaktifkan.', 'info');
+            }
+        }
+
+        async function pushEntryToSpreadsheet(entry) {
+            if (!state.webhookUrl) return false;
+            try {
+                await fetch(state.webhookUrl, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(entry)
+                });
+                return true;
+            } catch (err) {
+                console.error('Push error:', err);
+                return false;
+            }
+        }
+
+        async function pullFromSpreadsheet() {
+            if (!state.webhookUrl) {
+                openSheetModal();
+                return;
+            }
+            try {
+                const res = await fetch(state.webhookUrl);
+                const json = await res.json();
+                if (json && json.status === 'success' && json.records) {
+                    Object.entries(json.records).forEach(([sheetName, sheetObj]) => {
+                        const parts = sheetName.split(' ');
+                        const mIdx = MONTH_NAMES.findIndex(m => m.toLowerCase() === (parts[0] || '').toLowerCase());
+                        const yr = parseInt(parts[1], 10);
+                        if (mIdx >= 0 && !isNaN(yr)) {
+                            const period = ensurePeriodData(mIdx, yr);
+                            if (sheetObj.initialCapital > 0) period.initialCapital = Number(sheetObj.initialCapital);
+                            const existingIds = new Set(period.entries.map(e => e.id));
+                            (sheetObj.entries || []).forEach(remoteItem => {
+                                if (!existingIds.has(remoteItem.id)) {
+                                    period.entries.push({ ...remoteItem, synced: true });
+                                }
+                            });
+                            recalculateBalances(period);
+                        }
+                    });
+                    saveToStorage();
+                    renderAll();
+                    showToast('Data berhasil dimuat dari Spreadsheet!', 'success');
+                }
+            } catch (err) {
+                console.error('Pull error:', err);
+                showToast('Gagal membaca data dari Spreadsheet. Periksa URL Web App.', 'warning');
+            }
+        }
+
+        async function fullTwoWaySync() {
+            if (!state.webhookUrl) {
+                openSheetModal();
+                return;
+            }
+            showToast('Menyinkronkan data dua arah...', 'info');
+            const period = ensurePeriodData();
+            for (const entry of period.entries) {
+                if (!entry.synced) {
+                    const ok = await pushEntryToSpreadsheet(entry);
+                    if (ok) entry.synced = true;
+                }
+            }
+            saveToStorage();
+            await pullFromSpreadsheet();
+        }
+
+        // =========================================================================
+        // 4C. LAPORAN SIAP CETAK & PDF (AMAN UNTUK ANDROID WEBVIEW)
+        // =========================================================================
+        function exportPDF() {
+            const period = ensurePeriodData();
+            if (!period.entries || period.entries.length === 0) {
+                showToast('Belum ada data pada bulan ini untuk dicetak.', 'warning');
+                return;
+            }
+            const tabName = getSheetTabName();
+            const initCap = Number(period.initialCapital) || 0;
+            const finalBal = getCurrentEndingBalance(period);
+            const netPnl = finalBal - initCap;
+            const growthPct = initCap > 0 ? ((netPnl / initCap) * 100).toFixed(2) : '0.00';
+
+            document.getElementById('pdf-report-subtitle').textContent = `Periode: ${tabName} • Dicetak ${new Date().toLocaleDateString('id-ID')}`;
+            const rowsHtml = period.entries.map((e, i) => `
+                <tr class="border-b border-slate-200">
+                    <td class="py-1.5 px-2">${i + 1}</td>
+                    <td class="py-1.5 px-2 font-mono">${e.date} (${e.time})</td>
+                    <td class="py-1.5 px-2">${e.session} - ${e.entryNumber}</td>
+                    <td class="py-1.5 px-2 font-bold">${e.level}</td>
+                    <td class="py-1.5 px-2 text-right font-mono ${e.pnl >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${e.pnl >= 0 ? '+' : ''}${formatRupiah(e.pnl)}</td>
+                    <td class="py-1.5 px-2 text-right font-mono font-semibold">${formatRupiah(e.finalBalance)}</td>
+                </tr>
+            `).join('');
+
+            document.getElementById('pdf-report-content').innerHTML = `
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-100 p-3 rounded-xl">
+                    <div><div class="text-[10px] text-slate-500">Modal Awal</div><div class="font-mono font-bold">${formatRupiah(initCap)}</div></div>
+                    <div><div class="text-[10px] text-slate-500">Saldo Akhir</div><div class="font-mono font-bold">${formatRupiah(finalBal)}</div></div>
+                    <div><div class="text-[10px] text-slate-500">Untung/Rugi</div><div class="font-mono font-bold ${netPnl >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${netPnl >= 0 ? '+' : ''}${formatRupiah(netPnl)}</div></div>
+                    <div><div class="text-[10px] text-slate-500">Pertumbuhan</div><div class="font-mono font-bold">${growthPct}%</div></div>
+                </div>
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead class="bg-slate-800 text-white">
+                            <tr>
+                                <th class="py-2 px-2">No</th>
+                                <th class="py-2 px-2">Tanggal & Jam</th>
+                                <th class="py-2 px-2">Sesi</th>
+                                <th class="py-2 px-2">Hasil</th>
+                                <th class="py-2 px-2 text-right">Untung/Rugi</th>
+                                <th class="py-2 px-2 text-right">Saldo Akhir</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                </div>
+            `;
+            const modal = document.getElementById('pdf-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closePdfModal() {
+            const modal = document.getElementById('pdf-modal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function downloadPdfFile() {
+            try {
+                if (!window.jspdf) {
+                    window.print();
+                    return;
+                }
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                const period = ensurePeriodData();
+                const tabName = getSheetTabName();
+                doc.setFontSize(14);
+                doc.text(`Laporan Jurnal Trading — ${tabName}`, 14, 16);
+                doc.setFontSize(10);
+                doc.text(`Modal Awal: ${formatRupiah(period.initialCapital)} | Saldo Akhir: ${formatRupiah(getCurrentEndingBalance(period))}`, 14, 23);
+
+                doc.autoTable({
+                    startY: 28,
+                    head: [['No', 'Tanggal & Jam', 'Sesi', 'Hasil', 'Untung/Rugi', 'Saldo Akhir']],
+                    body: period.entries.map((e, i) => [
+                        i + 1, `${e.date} (${e.time})`, `${e.session} - ${e.entryNumber}`,
+                        e.level, `${e.pnl >= 0 ? '+' : ''}${formatRupiah(e.pnl)}`, formatRupiah(e.finalBalance)
+                    ])
+                });
+                doc.save(`Laporan_Trading_${tabName.replace(/\s+/g, '_')}.pdf`);
+                showToast('File PDF berhasil dibuat!', 'success');
+            } catch (err) {
+                window.print();
+            }
+        }
+
+        function copyReportSummary() {
+            const period = ensurePeriodData();
+            const tabName = getSheetTabName();
+            const initCap = Number(period.initialCapital) || 0;
+            const finalBal = getCurrentEndingBalance(period);
+            const netPnl = finalBal - initCap;
+            const text = `REKAP TRADING ${tabName.toUpperCase()}\nModal Awal: ${formatRupiah(initCap)}\nSaldo Akhir: ${formatRupiah(finalBal)}\nUntung/Rugi: ${netPnl >= 0 ? '+' : ''}${formatRupiah(netPnl)}\nTotal Entry: ${period.entries.length}x`;
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('Rekap laporan disalin ke clipboard!', 'success');
+        }
+
         // =========================================================================
         // 5. HAPUS DATA (LOKAL & SPREADSHEET), EKSPOR CSV & UTILITAS UI
         // =========================================================================
@@ -815,6 +1588,20 @@ function doGet(e) {
                 setTimeout(() => toast.remove(), 300);
             }, 3200);
         }
+
+        // =========================================================================
+        // 6. JALANKAN APLIKASI SAAT HALAMAN SIAP
+        // =========================================================================
+        document.addEventListener('DOMContentLoaded', () => {
+            loadFromStorage();
+            initYearDropdown();
+            setTodayDate();
+            startRealtimeClock();
+            renderAll();
+            if (state.webhookUrl) {
+                pullFromSpreadsheet();
+            }
+        });
     </script>
 </body>
 </html>
