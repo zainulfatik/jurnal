@@ -612,11 +612,14 @@ function doGet(e) {
         initCap = Number(row[6]) || initCap;
         var pctRaw = String(row[8] || "0").replace("%", "");
 
+        // Gunakan getDisplayValues agar format tanggal & jam tetap bersih seperti di sel Sheet
+        var dispRow = sheet.getRange(r + 1, 1, 1, 10).getDisplayValues()[0];
+
         entries.push({
           id: String(row[0] || ("TRD-" + r)),
           sheetName: sheetName,
-          date: String(row[1]).replace(/^'/, ""),
-          time: String(row[2]).replace(/^'/, ""),
+          date: String(dispRow[1] || row[1]).replace(/^'/, ""),
+          time: String(dispRow[2] || row[2]).replace(/^'/, ""),
           session: String(row[3] || "Sesi 1"),
           entryNumber: String(row[4] || "Entry 1"),
           level: String(row[5] || "OP"),
@@ -860,26 +863,69 @@ function doGet(e) {
             return period.entries[period.entries.length - 1].finalBalance;
         }
 
+        function normalizeDateStr(dateVal) {
+            if (!dateVal) return '';
+            const str = String(dateVal).trim();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+            if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(str)) {
+                const [d, m, y] = str.split('/');
+                return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+            }
+            // Tangani string Date panjang dari Google Sheets (misal: "Sun Dec 13 2026 00:00:00 GMT+0700...")
+            const parsed = new Date(str);
+            if (!isNaN(parsed.getTime())) {
+                const y = parsed.getFullYear();
+                const m = String(parsed.getMonth() + 1).padStart(2, '0');
+                const d = String(parsed.getDate()).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+            }
+            return str;
+        }
+
+        function normalizeTimeStr(timeVal) {
+            if (!timeVal) return '00.00';
+            const str = String(timeVal).trim();
+            // Jika sudah format jam sederhana seperti "17.05" atau "17:05" atau "08:05:00"
+            const simpleMatch = str.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/);
+            if (simpleMatch) {
+                return `${simpleMatch[1].padStart(2, '0')}.${simpleMatch[2]}`;
+            }
+            // Jika berupa string Date dari Google Sheets (misal "... 1899 17:05:00 GMT+0700")
+            const timeInDate = str.match(/(\d{2}):(\d{2}):\d{2}/);
+            if (timeInDate && !(timeInDate[1] === '00' && timeInDate[2] === '00')) {
+                return `${timeInDate[1]}.${timeInDate[2]}`;
+            }
+            // Tangani kasus Google Sheets mengubah "08.05" menjadi tanggal "Fri May 08 2026" (bulan=jam, tanggal=menit)
+            const parsed = new Date(str);
+            if (!isNaN(parsed.getTime()) && str.includes('GMT')) {
+                const hh = String(parsed.getMonth() + 1).padStart(2, '0');
+                const min = String(parsed.getDate()).padStart(2, '0');
+                return `${hh}.${min}`;
+            }
+            return str.replace(':', '.');
+        }
+
         function parseEntryTimestamp(entry) {
-            // Mendukung format YYYY-MM-DD maupun DD/MM/YYYY
+            const normDate = normalizeDateStr(entry.date);
+            const normTime = normalizeTimeStr(entry.time);
             let y = 0, m = 0, d = 1;
-            if (entry.date && entry.date.includes('-')) {
-                const parts = entry.date.split('-');
+            if (normDate.includes('-')) {
+                const parts = normDate.split('-');
                 y = parseInt(parts[0], 10);
                 m = parseInt(parts[1], 10) - 1;
                 d = parseInt(parts[2], 10);
-            } else if (entry.date && entry.date.includes('/')) {
-                const parts = entry.date.split('/');
-                d = parseInt(parts[0], 10);
-                m = parseInt(parts[1], 10) - 1;
-                y = parseInt(parts[2], 10);
             }
-            const [hh, min] = (entry.time || '00:00').replace('.', ':').split(':').map(n => parseInt(n, 10) || 0);
+            const [hh, min] = normTime.split('.').map(n => parseInt(n, 10) || 0);
             return new Date(y, m, d, hh, min).getTime();
         }
 
         function recalculateBalances(period) {
             if (!period || !period.entries) return;
+            // Normalisasi format tanggal & jam agar selalu bersih
+            period.entries.forEach(entry => {
+                entry.date = normalizeDateStr(entry.date);
+                entry.time = normalizeTimeStr(entry.time);
+            });
             // Urutkan kronologis berdasarkan tanggal & jam entry
             period.entries.sort((a, b) => parseEntryTimestamp(a) - parseEntryTimestamp(b));
 
@@ -900,11 +946,13 @@ function doGet(e) {
             const rule = TRADE_RULES[level] || TRADE_RULES.OP;
             const period = ensurePeriodData();
             const currentBal = getLatestBalance(period);
-            const base = currentBal > 0 ? currentBal : (period.initialCapital || 15000);
-            const pct = ((rule.pnl / base) * 100).toFixed(2);
-            const nextBal = currentBal + rule.pnl;
+            const baseCapital = currentBal > 0 ? currentBal : (period.initialCapital || 15000);
+
+            const pct = ((rule.pnl / baseCapital) * 100).toFixed(2);
+            const estBalance = currentBal + rule.pnl;
 
             document.getElementById('preview-formula').textContent = rule.formula;
+
             const pnlEl = document.getElementById('preview-pnl');
             pnlEl.textContent = (rule.pnl >= 0 ? '+' : '') + formatRupiah(rule.pnl);
             pnlEl.className = `font-mono font-bold ${rule.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
@@ -913,7 +961,7 @@ function doGet(e) {
             pctEl.textContent = `${rule.pnl >= 0 ? '+' : ''}${pct}%`;
             pctEl.className = `font-mono font-semibold ${rule.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
 
-            document.getElementById('preview-balance').textContent = formatRupiah(nextBal);
+            document.getElementById('preview-balance').textContent = formatRupiah(estBalance);
         }
 
         async function handleAddEntry(e) {
@@ -924,8 +972,8 @@ function doGet(e) {
             const timeVal = document.getElementById('entry-time').value;
             const level = document.getElementById('entry-level').value;
 
-            if (!dateVal) {
-                showToast('Pilih tanggal entry terlebih dahulu.', 'warning');
+            if (!dateVal || !timeVal) {
+                showToast('Lengkapi tanggal dan jam entry terlebih dahulu.', 'warning');
                 return;
             }
 
@@ -962,11 +1010,12 @@ function doGet(e) {
             saveToStorage();
             renderAll();
 
+            // Kirim otomatis ke Google Spreadsheet jika URL sudah terhubung
             if (state.webhookUrl) {
-                showToast('Menyimpan & mengirim ke Google Spreadsheet...', 'info');
-                await sendEntryToSpreadsheet(newEntry);
+                const updatedEntry = period.entries.find(item => item.id === newEntry.id) || newEntry;
+                await sendEntryToSpreadsheet(updatedEntry);
             } else {
-                showToast('Entry tersimpan secara lokal!', 'success');
+                showToast('Entry tersimpan di perangkat! Hubungkan Sheet untuk sinkron otomatis.', 'info');
             }
         }
 
@@ -974,12 +1023,13 @@ function doGet(e) {
         // 4. RENDER UI, GRAFIK & SPREADSHEET INTEGRATION
         // =========================================================================
         function formatDisplayDate(dateStr) {
-            if (!dateStr) return '-';
-            if (dateStr.includes('-')) {
-                const [y, m, d] = dateStr.split('-');
+            const norm = normalizeDateStr(dateStr);
+            if (!norm) return '-';
+            if (norm.includes('-')) {
+                const [y, m, d] = norm.split('-');
                 return `${d}/${m}/${y}`;
             }
-            return dateStr;
+            return norm;
         }
 
         function renderAll() {
