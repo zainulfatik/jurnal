@@ -1150,11 +1150,115 @@ function doGet(e) {
                 });
 
                 const fileName = `Laporan_Trading_${periodLabel.replace(/\s+/g, '_')}.pdf`;
-                doc.save(fileName);
-                showToast(`Laporan PDF "${fileName}" berhasil dibuat!`, 'success');
+                const isMobileWebView = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+                if (isMobileWebView) {
+                    // Metode khusus HP & WebIntoApp Android (mengatasi blokir blob: URL pada Android WebView)
+                    const pdfDataUri = doc.output('datauristring');
+                    const pdfBlob = doc.output('blob');
+                    const blobUrl = URL.createObjectURL(pdfBlob);
+
+                    // 1. Coba picu unduhan langsung via anchor tag
+                    const link = document.createElement('a');
+                    link.href = pdfDataUri;
+                    link.download = fileName;
+                    link.target = '_blank';
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+
+                    // 2. Tampilkan modal pratinjau / unduh manual jika WebView Android menahan auto-download
+                    openPdfMobileModal(fileName, pdfDataUri, blobUrl);
+                    showToast(`Laporan PDF siap! Gunakan tombol Unduh / Bagikan jika tidak otomatis tersimpan.`, 'success');
+                } else {
+                    doc.save(fileName);
+                    showToast(`Laporan PDF "${fileName}" berhasil diunduh!`, 'success');
+                }
             } catch (err) {
                 console.error(err);
                 showToast('Gagal membuat PDF. Periksa koneksi internet untuk memuat modul PDF.', 'warning');
+            }
+        }
+
+        function openPdfMobileModal(fileName, dataUri, blobUrl) {
+            let modal = document.getElementById('pdf-mobile-modal');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = 'pdf-mobile-modal';
+                modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-sm p-4';
+                modal.innerHTML = `
+                    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                            <div class="flex items-center gap-2.5">
+                                <div class="p-2 rounded-xl bg-emerald-500/15 text-emerald-400">
+                                    <i data-lucide="file-check" class="w-5 h-5"></i>
+                                </div>
+                                <div>
+                                    <h3 class="text-base font-bold text-white">Laporan PDF Siap</h3>
+                                    <p id="pdf-modal-filename" class="text-[11px] font-mono text-slate-400 truncate max-w-[200px]"></p>
+                                </div>
+                            </div>
+                            <button onclick="closePdfMobileModal()" class="p-2 rounded-xl bg-slate-800 text-slate-300">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            Jika file tidak otomatis masuk ke folder <b>Download</b> HP Anda karena batasan WebView aplikasi, pilih salah satu opsi di bawah ini:
+                        </p>
+                        <div class="space-y-2.5">
+                            <a id="pdf-direct-download" href="#" download="" class="w-full py-3 px-4 rounded-xl bg-emerald-600 active:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg">
+                                <i data-lucide="download" class="w-4 h-4"></i>
+                                <span>Simpan File PDF ke HP</span>
+                            </a>
+                            <button id="pdf-share-btn" type="button" class="w-full py-3 px-4 rounded-xl bg-indigo-600/25 border border-indigo-500/40 text-indigo-200 font-semibold text-xs flex items-center justify-center gap-2">
+                                <i data-lucide="share-2" class="w-4 h-4"></i>
+                                <span>Bagikan / Kirim ke WhatsApp & Drive</span>
+                            </button>
+                            <button onclick="closePdfMobileModal(); window.print();" type="button" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 text-slate-300 font-medium text-xs flex items-center justify-center gap-2">
+                                <i data-lucide="printer" class="w-4 h-4"></i>
+                                <span>Cetak / Simpan PDF via Sistem Android</span>
+                            </button>
+                        </div>
+                    </div>
+                `;
+                document.body.appendChild(modal);
+            }
+
+            document.getElementById('pdf-modal-filename').textContent = fileName;
+            const dlLink = document.getElementById('pdf-direct-download');
+            dlLink.href = dataUri;
+            dlLink.setAttribute('download', fileName);
+
+            const shareBtn = document.getElementById('pdf-share-btn');
+            shareBtn.onclick = async () => {
+                try {
+                    const res = await fetch(dataUri);
+                    const blob = await res.blob();
+                    const file = new File([blob], fileName, { type: 'application/pdf' });
+                    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                        await navigator.share({
+                            title: fileName,
+                            text: 'Laporan Jurnal Trading TradeMaster Pro',
+                            files: [file]
+                        });
+                    } else {
+                        window.open(blobUrl, '_blank');
+                    }
+                } catch (e) {
+                    window.open(blobUrl, '_blank');
+                }
+            };
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closePdfMobileModal() {
+            const modal = document.getElementById('pdf-mobile-modal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
             }
         }
 
