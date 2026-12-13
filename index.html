@@ -12,6 +12,9 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Chart.js untuk Grafik Pertumbuhan Saldo -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- jsPDF & AutoTable untuk Ekspor Laporan PDF Siap Cetak -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
     <!-- Font Inter & JetBrains Mono untuk angka presisi -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
     <!-- Lucide Icons -->
@@ -414,8 +417,8 @@
                             <p class="text-[11px] sm:text-xs text-slate-400">Tersinkronisasi ke tab sheet bulan terkait</p>
                         </div>
                         <div class="grid grid-cols-2 sm:flex items-center gap-2">
-                            <button onclick="exportCSV()" class="!text-xs px-3 py-2.5 sm:py-2 rounded-xl bg-slate-800 active:bg-slate-700 text-slate-200 font-medium border border-slate-700 flex items-center justify-center gap-1.5 transition">
-                                <i data-lucide="download" class="w-3.5 h-3.5"></i> <span>Unduh CSV</span>
+                            <button onclick="exportPDF()" class="!text-xs px-3 py-2.5 sm:py-2 rounded-xl bg-emerald-600/20 active:bg-emerald-600/30 text-emerald-300 font-medium border border-emerald-500/30 flex items-center justify-center gap-1.5 transition">
+                                <i data-lucide="file-text" class="w-3.5 h-3.5"></i> <span>Laporan PDF</span>
                             </button>
                             <button onclick="fullTwoWaySync()" id="btn-sync-sheet" class="!text-xs px-3 py-2.5 sm:py-2 rounded-xl bg-indigo-600/20 active:bg-indigo-600/30 text-indigo-300 font-medium border border-indigo-500/30 flex items-center justify-center gap-1.5 transition">
                                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> <span>Sync & Ambil Data</span>
@@ -888,58 +891,44 @@ function doGet(e) {
         function normalizeTimeStr(timeVal) {
             if (!timeVal) return '00.00';
             const str = String(timeVal).trim();
-            // Jika sudah format jam sederhana seperti "17.05" atau "17:05" atau "08:05:00"
-            const simpleMatch = str.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/);
-            if (simpleMatch) {
-                return `${simpleMatch[1].padStart(2, '0')}.${simpleMatch[2]}`;
+            const hhmmMatch = str.match(/^(\d{1,2})[:.](\d{2})/);
+            if (hhmmMatch) {
+                return `${hhmmMatch[1].padStart(2, '0')}.${hhmmMatch[2]}`;
             }
-            // Jika berupa string Date dari Google Sheets (misal "... 1899 17:05:00 GMT+0700")
-            const timeInDate = str.match(/(\d{2}):(\d{2}):\d{2}/);
-            if (timeInDate && !(timeInDate[1] === '00' && timeInDate[2] === '00')) {
-                return `${timeInDate[1]}.${timeInDate[2]}`;
-            }
-            // Tangani kasus Google Sheets mengubah "08.05" menjadi tanggal "Fri May 08 2026" (bulan=jam, tanggal=menit)
             const parsed = new Date(str);
-            if (!isNaN(parsed.getTime()) && str.includes('GMT')) {
-                const hh = String(parsed.getMonth() + 1).padStart(2, '0');
-                const min = String(parsed.getDate()).padStart(2, '0');
+            if (!isNaN(parsed.getTime())) {
+                const hh = String(parsed.getHours()).padStart(2, '0');
+                const min = String(parsed.getMinutes()).padStart(2, '0');
                 return `${hh}.${min}`;
             }
-            return str.replace(':', '.');
+            return str;
         }
 
         function parseEntryTimestamp(entry) {
             const normDate = normalizeDateStr(entry.date);
-            const normTime = normalizeTimeStr(entry.time);
-            let y = 0, m = 0, d = 1;
-            if (normDate.includes('-')) {
-                const parts = normDate.split('-');
-                y = parseInt(parts[0], 10);
-                m = parseInt(parts[1], 10) - 1;
-                d = parseInt(parts[2], 10);
-            }
-            const [hh, min] = normTime.split('.').map(n => parseInt(n, 10) || 0);
-            return new Date(y, m, d, hh, min).getTime();
+            const normTime = normalizeTimeStr(entry.time).replace('.', ':');
+            const ts = Date.parse(`${normDate}T${normTime}:00`);
+            return isNaN(ts) ? 0 : ts;
         }
 
         function recalculateBalances(period) {
-            if (!period || !period.entries) return;
-            // Normalisasi format tanggal & jam agar selalu bersih
+            if (!period.entries) period.entries = [];
+            // Normalisasi format tanggal & jam serta urutkan secara kronologis
             period.entries.forEach(entry => {
                 entry.date = normalizeDateStr(entry.date);
                 entry.time = normalizeTimeStr(entry.time);
             });
-            // Urutkan kronologis berdasarkan tanggal & jam entry
             period.entries.sort((a, b) => parseEntryTimestamp(a) - parseEntryTimestamp(b));
 
             let runningBalance = Number(period.initialCapital) || 0;
             period.entries.forEach(entry => {
-                const rule = TRADE_RULES[entry.level] || { pnl: 0 };
+                const baseBefore = runningBalance;
+                const pnl = Number(entry.pnl) || 0;
+                const pct = baseBefore > 0 ? ((pnl / baseBefore) * 100) : 0;
+                runningBalance = baseBefore + pnl;
+
                 entry.initialCapital = Number(period.initialCapital) || 0;
-                entry.pnl = rule.pnl;
-                const baseCapital = runningBalance > 0 ? runningBalance : (entry.initialCapital || 15000);
-                entry.percentage = Number(((entry.pnl / baseCapital) * 100).toFixed(2));
-                runningBalance += entry.pnl;
+                entry.percentage = Number(pct.toFixed(2));
                 entry.finalBalance = runningBalance;
             });
         }
@@ -947,12 +936,9 @@ function doGet(e) {
         function updatePreviewCalculation() {
             const level = document.getElementById('entry-level').value;
             const rule = TRADE_RULES[level] || TRADE_RULES.OP;
-            const period = ensurePeriodData();
-            const currentBal = getLatestBalance(period);
-            const baseCapital = currentBal > 0 ? currentBal : (period.initialCapital || 15000);
-
-            const pct = ((rule.pnl / baseCapital) * 100).toFixed(2);
-            const estBalance = currentBal + rule.pnl;
+            const currentBalance = getLatestBalance();
+            const pct = currentBalance > 0 ? ((rule.pnl / currentBalance) * 100) : 0;
+            const estimatedBalance = currentBalance + rule.pnl;
 
             document.getElementById('preview-formula').textContent = rule.formula;
 
@@ -961,10 +947,10 @@ function doGet(e) {
             pnlEl.className = `font-mono font-bold ${rule.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
 
             const pctEl = document.getElementById('preview-pct');
-            pctEl.textContent = `${rule.pnl >= 0 ? '+' : ''}${pct}%`;
-            pctEl.className = `font-mono font-semibold ${rule.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            pctEl.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+            pctEl.className = `font-mono font-semibold ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
 
-            document.getElementById('preview-balance').textContent = formatRupiah(estBalance);
+            document.getElementById('preview-balance').textContent = formatRupiah(estimatedBalance);
         }
 
         async function handleAddEntry(e) {
@@ -972,36 +958,44 @@ function doGet(e) {
             const dateVal = document.getElementById('entry-date').value;
             const session = document.getElementById('entry-session').value;
             const entryNumber = document.getElementById('entry-number').value;
-            const timeVal = document.getElementById('entry-time').value;
+            const rawTime = document.getElementById('entry-time').value || '17:05';
+            const timeFormatted = rawTime.replace(':', '.');
             const level = document.getElementById('entry-level').value;
+            const rule = TRADE_RULES[level];
 
-            if (!dateVal || !timeVal) {
-                showToast('Lengkapi tanggal dan jam entry terlebih dahulu.', 'warning');
+            if (!dateVal) {
+                showToast('Pilih tanggal entry terlebih dahulu.', 'warning');
                 return;
             }
 
-            // Sinkronkan periode bulan/tahun sesuai tanggal entry yang dipilih
-            const [yStr, mStr] = dateVal.split('-');
-            const entryYear = parseInt(yStr, 10);
-            const entryMonth = parseInt(mStr, 10) - 1;
-            state.selectedYear = entryYear;
-            state.selectedMonth = entryMonth;
-            document.getElementById('filter-year').value = entryYear;
-            document.getElementById('filter-month').value = entryMonth;
+            // Otomatis sesuaikan bulan & tahun dengan tanggal yang dipilih
+            const [yearStr, monthStr] = dateVal.split('-');
+            const entryMonth = parseInt(monthStr, 10) - 1;
+            const entryYear = parseInt(yearStr, 10);
+
+            if (entryMonth !== state.selectedMonth || entryYear !== state.selectedYear) {
+                state.selectedMonth = entryMonth;
+                state.selectedYear = entryYear;
+                document.getElementById('filter-month').value = entryMonth;
+                document.getElementById('filter-year').value = entryYear;
+            }
 
             const period = ensurePeriodData(entryMonth, entryYear);
-            const sheetName = getSheetTabName(entryMonth, entryYear);
-            const rule = TRADE_RULES[level] || TRADE_RULES.OP;
+            if (!period.initialCapital || period.initialCapital <= 0) {
+                showToast(`Isi & simpan Modal Awal bulan ${MONTH_NAMES[entryMonth]} terlebih dahulu!`, 'warning');
+                focusInitialCapital();
+                return;
+            }
 
             const newEntry = {
                 id: 'TRD-' + Date.now(),
-                sheetName: sheetName,
+                sheetName: getSheetTabName(entryMonth, entryYear),
                 date: dateVal,
-                time: timeVal.replace(':', '.'),
+                time: timeFormatted,
                 session: session,
                 entryNumber: entryNumber,
                 level: level,
-                initialCapital: period.initialCapital || 0,
+                initialCapital: period.initialCapital,
                 pnl: rule.pnl,
                 percentage: 0,
                 finalBalance: 0,
@@ -1013,12 +1007,154 @@ function doGet(e) {
             saveToStorage();
             renderAll();
 
-            // Kirim otomatis ke Google Spreadsheet jika URL sudah terhubung
+            showToast(`Entry ${level} (${session} • ${entryNumber}) dicatat!`, 'success');
+
             if (state.webhookUrl) {
-                const updatedEntry = period.entries.find(item => item.id === newEntry.id) || newEntry;
-                await sendEntryToSpreadsheet(updatedEntry);
-            } else {
-                showToast('Entry tersimpan di perangkat! Hubungkan Sheet untuk sinkron otomatis.', 'info');
+                await sendEntryToSpreadsheet(newEntry);
+            }
+        }
+
+        function exportPDF() {
+            const period = ensurePeriodData();
+            if (!period.entries || period.entries.length === 0) {
+                showToast('Belum ada data pada bulan ini untuk dicetak ke PDF.', 'warning');
+                return;
+            }
+
+            try {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                const periodLabel = getSheetTabName();
+
+                const initCap = Number(period.initialCapital) || 0;
+                const finalBal = getLatestBalance(period);
+                const netPnl = period.entries.reduce((sum, item) => sum + (Number(item.pnl) || 0), 0);
+                const growthPct = initCap > 0 ? ((netPnl / initCap) * 100).toFixed(2) : '0.00';
+                const wins = period.entries.filter(e => e.pnl > 0).length;
+                const losses = period.entries.filter(e => e.pnl < 0).length;
+                const winRate = period.entries.length > 0 ? Math.round((wins / period.entries.length) * 100) : 0;
+
+                // Header Laporan Profesional
+                doc.setFillColor(15, 23, 42);
+                doc.rect(0, 0, 210, 34, 'F');
+
+                doc.setTextColor(16, 185, 129);
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(16);
+                doc.text('TRADEMASTER PRO', 14, 15);
+
+                doc.setTextColor(255, 255, 255);
+                doc.setFontSize(11);
+                doc.text(`Laporan Jurnal & Rekap Trading — ${periodLabel}`, 14, 23);
+
+                doc.setTextColor(148, 163, 184);
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(8.5);
+                const printedAt = new Date().toLocaleString('id-ID', {
+                    day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                });
+                doc.text(`Dicetak pada: ${printedAt} WIB`, 14, 29);
+
+                // Kotak Ringkasan Performa Bulanan
+                doc.setFillColor(248, 250, 252);
+                doc.setDrawColor(203, 213, 225);
+                doc.roundedRect(14, 40, 182, 24, 2, 2, 'FD');
+
+                doc.setFontSize(8);
+                doc.setTextColor(100, 116, 139);
+                doc.text('MODAL AWAL BULAN', 19, 47);
+                doc.text('SALDO AKHIR', 66, 47);
+                doc.text('UNTUNG / RUGI BERSIH', 113, 47);
+                doc.text('WIN RATE / ENTRY', 162, 47);
+
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(10);
+                doc.setTextColor(15, 23, 42);
+                doc.text(formatRupiah(initCap), 19, 55);
+                doc.text(formatRupiah(finalBal), 66, 55);
+
+                if (netPnl >= 0) {
+                    doc.setTextColor(5, 150, 105);
+                } else {
+                    doc.setTextColor(225, 29, 72);
+                }
+                const pnlText = `${netPnl >= 0 ? '+' : ''}${formatRupiah(netPnl)} (${netPnl >= 0 ? '+' : ''}${growthPct}%)`;
+                doc.text(pnlText, 113, 55);
+
+                doc.setTextColor(15, 23, 42);
+                doc.text(`${winRate}% (${wins}W/${losses}L)`, 162, 55);
+
+                // Tabel Riwayat Transaksi Siap Cetak
+                const tableBody = period.entries.map((e, idx) => {
+                    const isProfit = Number(e.pnl) >= 0;
+                    const sign = isProfit ? '+' : '';
+                    return [
+                        idx + 1,
+                        `${formatDisplayDate(e.date)}\n${e.time} WIB`,
+                        `${e.session}\n${e.entryNumber}`,
+                        e.level,
+                        `${sign}${formatRupiah(e.pnl)}`,
+                        `${sign}${Number(e.percentage).toFixed(2)}%`,
+                        formatRupiah(e.finalBalance)
+                    ];
+                });
+
+                doc.autoTable({
+                    startY: 70,
+                    head: [['No', 'Tanggal & Jam', 'Sesi / Entry', 'Tipe', 'Untung / Rugi', 'Profit %', 'Saldo Akhir']],
+                    body: tableBody,
+                    theme: 'grid',
+                    headStyles: {
+                        fillColor: [15, 23, 42],
+                        textColor: [255, 255, 255],
+                        fontStyle: 'bold',
+                        fontSize: 8.5,
+                        halign: 'center'
+                    },
+                    styles: {
+                        fontSize: 8,
+                        cellPadding: 2.8,
+                        valign: 'middle',
+                        textColor: [30, 41, 59]
+                    },
+                    columnStyles: {
+                        0: { halign: 'center', cellWidth: 10 },
+                        1: { halign: 'center', cellWidth: 30 },
+                        2: { halign: 'center', cellWidth: 28 },
+                        3: { halign: 'center', fontStyle: 'bold', cellWidth: 16 },
+                        4: { halign: 'right', fontStyle: 'bold', cellWidth: 34 },
+                        5: { halign: 'right', cellWidth: 24 },
+                        6: { halign: 'right', fontStyle: 'bold', cellWidth: 40 }
+                    },
+                    didParseCell: function (data) {
+                        if (data.section === 'body') {
+                            const rowEntry = period.entries[data.row.index];
+                            if (rowEntry && (data.column.index === 4 || data.column.index === 5)) {
+                                data.cell.styles.textColor = Number(rowEntry.pnl) >= 0 ? [5, 150, 105] : [225, 29, 72];
+                            }
+                            if (rowEntry && data.column.index === 3) {
+                                data.cell.styles.textColor = rowEntry.level === 'CL' ? [225, 29, 72] : [5, 150, 105];
+                            }
+                        }
+                    },
+                    didDrawPage: function (data) {
+                        const pageCount = doc.internal.getNumberOfPages();
+                        doc.setFontSize(8);
+                        doc.setTextColor(148, 163, 184);
+                        doc.text(
+                            `TradeMaster Pro • Laporan Periode ${periodLabel} • Halaman ${data.pageNumber} dari ${pageCount}`,
+                            14,
+                            doc.internal.pageSize.height - 10
+                        );
+                    }
+                });
+
+                const fileName = `Laporan_Trading_${periodLabel.replace(/\s+/g, '_')}.pdf`;
+                doc.save(fileName);
+                showToast(`Laporan PDF "${fileName}" berhasil dibuat!`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal membuat PDF. Periksa koneksi internet untuk memuat modul PDF.', 'warning');
             }
         }
 
