@@ -342,7 +342,7 @@
                             <label class="block text-xs font-medium text-slate-400 mb-1.5">Hasil / Tingkat Kompensasi</label>
                             <select id="entry-level" onchange="updatePreviewCalculation()" required
                                 class="w-full bg-slate-900 border border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-3 font-semibold text-white focus:outline-none">
-                                <option value="OP" class="text-emerald-400">OP — Modal 15rb (+12.500)</option>
+                                <option value="OP" class="text-emerald-400">OP — Modal 15rb (+12.750)</option>
                                 <option value="K1" class="text-emerald-400">K1 — Modal 37rb (+16.450)</option>
                                 <option value="K2" class="text-emerald-400">K2 — Modal 97rb (+30.450)</option>
                                 <option value="CL" class="text-rose-400">CL — Cut Loss (-149.000)</option>
@@ -353,7 +353,11 @@
                         <div class="rounded-xl bg-slate-900/95 border border-slate-800 p-3.5 space-y-2">
                             <div class="flex items-center justify-between text-xs gap-2">
                                 <span class="text-slate-400 shrink-0">Rumus:</span>
-                                <span id="preview-formula" class="font-mono text-slate-300 text-right truncate">85% × 15.000 = +12.500</span>
+                                <span id="preview-formula" class="font-mono text-slate-300 text-right truncate">85% × 15.000 = +12.750</span>
+                            </div>
+                            <div class="flex items-center justify-between text-xs gap-2">
+                                <span class="text-slate-400 shrink-0">Untung / Rugi:</span>
+                                <span id="preview-pnl" class="font-mono font-bold text-emerald-400">+Rp 12.750</span>
                             </div>
                             <div class="flex items-center justify-between text-xs gap-2">
                                 <span class="text-slate-400 shrink-0">Untung / Rugi:</span>
@@ -615,7 +619,7 @@
         ];
 
         // Aturan baku sesuai spesifikasi Anda:
-        // OP = 15.000 (keuntungan 85% = 12.500)
+        // OP = 15.000 (keuntungan 85% = 12.750)
         // K1 = 37.000 (keuntungan 85% = 31.450 - 15.000 = 16.450)
         // K2 = 97.000 (keuntungan 85% = 82.450 - 37.000 - 15.000 = 30.450)
         // CL = rugi 149.000 (15.000 + 37.000 + 97.000 = 149.000)
@@ -623,8 +627,8 @@
             OP: {
                 label: "OP (Open Position)",
                 stake: 15000,
-                pnl: 12500,
-                formula: "85% × 15.000 = +Rp 12.500",
+                pnl: 12750,
+                formula: "85% × 15.000 = +Rp 12.750",
                 badgeClass: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
             },
             K1: {
