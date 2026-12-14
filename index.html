@@ -355,9 +355,7 @@
                                     <option value="21:05">21.05</option>
                                 </select>
                             </div>
-                        </div>
-
-                        <!-- Baris 3: Menu Drop OP, K1, K2, CL -->
+                        <!-- Baris 3: Menu Drop OP, K1, K2, Skip 1, Skip 2, CL -->
                         <div>
                             <label class="block text-xs font-medium text-slate-400 mb-1.5">Hasil / Tingkat Kompensasi</label>
                             <select id="entry-level" onchange="updatePreviewCalculation()" required
@@ -365,6 +363,8 @@
                                 <option value="OP" class="text-emerald-400">OP — Modal 15rb (+12.750)</option>
                                 <option value="K1" class="text-emerald-400">K1 — Modal 37rb (+16.450)</option>
                                 <option value="K2" class="text-emerald-400">K2 — Modal 97rb (+30.450)</option>
+                                <option value="Skip 1" class="text-amber-400">Skip 1 — Rugi (-15.000)</option>
+                                <option value="Skip 2" class="text-orange-400">Skip 2 — Rugi (-52.000)</option>
                                 <option value="CL" class="text-rose-400">CL — Cut Loss (-149.000)</option>
                             </select>
                         </div>
@@ -752,6 +752,8 @@ function doGet(e) {
             OP: { pnl: 12750, formula: '85% × 15.000 = +12.750', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
             K1: { pnl: 16450, formula: '31.450 - 15.000 = +16.450', badge: 'bg-teal-500/20 text-teal-300 border-teal-500/40' },
             K2: { pnl: 30450, formula: '82.450 - 37.000 - 15.000 = +30.450', badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' },
+            'Skip 1': { pnl: -15000, formula: 'Skip Kompensasi 1 = -15.000', badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+            'Skip 2': { pnl: -52000, formula: 'Skip Kompensasi 2 (-15.000 - 37.000) = -52.000', badge: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
             CL: { pnl: -149000, formula: 'Cut Loss Maksimal = -149.000', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/40' }
         };
 
